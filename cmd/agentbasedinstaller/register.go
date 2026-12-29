@@ -254,12 +254,29 @@ func RegisterInfraEnv(ctx context.Context, log *log.Logger, bmInventory *client.
 	return infraEnvResult.Payload, nil
 }
 
+// extraManifestFileNamePattern mirrors the YAML/YML scope of the public
+// manifests API filename contract (models/create_manifest_params.go). The
+// optional patch suffix is semantic: it tells the install-time patcher to
+// apply the file to the manifest with the same base name. Registration keeps
+// its historical YAML/YML scope and deliberately does not include JSON.
+var extraManifestFileNamePattern = regexp.MustCompile(`^[^/]*\.ya?ml(\.patch_?[a-zA-Z0-9_]*)?$`)
+
 func RegisterExtraManifests(fsys fs.FS, ctx context.Context, log *log.Logger, client *manifests.Client, cluster *models.Cluster) error {
 
-	extras, err := fs.Glob(fsys, "*.y*ml")
+	extras, err := fs.Glob(fsys, "*")
 	if err != nil {
 		return err
 	}
+
+	// Keep only supported manifest names. The previous "*.y*ml" glob both
+	// missed patch files and admitted API-invalid names such as "foo.yxml".
+	supportedExtras := make([]string, 0, len(extras))
+	for _, name := range extras {
+		if extraManifestFileNamePattern.MatchString(name) {
+			supportedExtras = append(supportedExtras, name)
+		}
+	}
+	extras = supportedExtras
 
 	if len(extras) == 0 {
 		return nil
